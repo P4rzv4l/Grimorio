@@ -18,7 +18,7 @@ Quem usava o D365SupportAssistant: na primeira abertura, o Cofre e as configura�
 
 ## Seus dados
 
-Ficam em `%LOCALAPPDATA%\GrimorioDados`. O app não tem telemetria. Ele se conecta ao GitHub para procurar atualizações e aos serviços que você configurar: Dataverse, Teams e IA.
+Ficam em `%LOCALAPPDATA%\GrimorioDados`. O app não tem telemetria. Ele se conecta ao GitHub para procurar atualizações e aos serviços que você configurar: Dataverse, Teams e IA. Detalhes na [política de privacidade](docs/privacidade.md).
 
 Senhas do Cofre usam AES-256-GCM com a sua senha mestre, **que não pode ser recuperada**. Chaves de IA e logins usam a proteção do Windows (DPAPI). Notas, históricos e logs não são cifrados.
 
@@ -46,6 +46,14 @@ Para gerar o `Publicar.exe` na raiz:
 ```powershell
 dotnet publish tools/Publicar -c Release -o .
 ```
+
+## Code signing policy
+
+Releases are **not signed yet**. We plan to apply for free code signing by [SignPath.io](https://about.signpath.io), with a certificate by [SignPath Foundation](https://signpath.org). This section will be updated if the project is accepted.
+
+- **Builds:** every release is built from this repository by [GitHub Actions](.github/workflows/publish.yml).
+- **Committer, reviewer and approver:** [P4rzv4l](https://github.com/P4rzv4l). Outside contributions are reviewed before merging, and each signing request will need manual approval.
+- **Privacy:** see the [privacy policy](docs/privacidade.md#english).
 
 ## Licença
 
