@@ -115,6 +115,8 @@
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button x:Name="BtnAddClient" Content="+  Cliente" Style="{StaticResource GreenBtn}"
                             Margin="0,0,8,0" Click="BtnAddClient_Click" Visibility="Collapsed"/>
+                    <Button x:Name="BtnChangeMaster" Content="Alterar senha" Style="{StaticResource GhostBtn}"
+                            Margin="0,0,8,0" Click="BtnChangeMaster_Click" Visibility="Collapsed"/>
                     <Button x:Name="BtnToggleLock" Content="Desbloquear" Style="{StaticResource PrimaryBtn}"
                             Click="BtnToggleLock_Click"/>
                 </StackPanel>

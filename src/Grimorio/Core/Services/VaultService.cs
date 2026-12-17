@@ -31,6 +31,7 @@ public class VaultService : IDisposable
     private readonly string _dbPath;
     private readonly SemaphoreSlim _lock = new(1, 1);
     private byte[]? _key;   // null = bloqueado
+    private string _kdfSalt = "";   // salt da _key; muda quando a senha mestre é trocada
 
     public bool IsUnlocked => _key is not null;
     public bool HasMaster => CheckHasMaster();
@@ -61,29 +62,101 @@ public class VaultService : IDisposable
             new { h = pwdHash, ps = HexEncode(pwdSalt), ks = HexEncode(kdfSalt), ca = UtcNow() });
 
         _key = DeriveKey(password, kdfSalt);
+        _kdfSalt = HexEncode(kdfSalt);
         Log.Information("Vault: senha mestre configurada.");
     }
 
     public void Unlock(string password)
     {
         using var conn = OpenConn();
-        var row = conn.QueryOne(
-            "SELECT pwd_hash, pwd_salt, kdf_salt FROM vault_master LIMIT 1");
+        var kdfSalt = VerifyMaster(conn, password);
+        _key = DeriveKey(password, kdfSalt);
+        _kdfSalt = HexEncode(kdfSalt);
+        Log.Information("Vault desbloqueado.");
+    }
 
-        if (row is null)
-            throw new InvalidOperationException("Vault não configurado.");
+    /// <summary>Confere a senha e devolve o salt da chave. Lança <see cref="WrongPasswordException"/> se não servir.</summary>
+    private static byte[] VerifyMaster(SimpleConn conn, string password)
+    {
+        var row = conn.QueryOne("SELECT pwd_hash, pwd_salt, kdf_salt FROM vault_master LIMIT 1")
+            ?? throw new InvalidOperationException("Vault não configurado.");
 
-        var pwdSalt = HexDecode((string)row["pwd_salt"]);
-        var kdfSalt = HexDecode((string)row["kdf_salt"]);
-        var expected = HashPassword(password, pwdSalt);
-
+        var expected = HashPassword(password, HexDecode((string)row["pwd_salt"]));
         if (!CryptographicOperations.FixedTimeEquals(
                 Encoding.UTF8.GetBytes(expected),
                 Encoding.UTF8.GetBytes((string)row["pwd_hash"])))
             throw new WrongPasswordException();
 
-        _key = DeriveKey(password, kdfSalt);
-        Log.Information("Vault desbloqueado.");
+        return HexDecode((string)row["kdf_salt"]);
+    }
+
+    // Tudo o que é cifrado com a chave. Campo cifrado novo precisa entrar aqui, ou se perde na troca de senha.
+    private static readonly (string Table, string Name, string[] Columns)[] EncryptedFields =
+    [
+        ("vault_credentials", "label", ["username", "password", "extra"]),
+        ("vault_links", "env_name", ["username", "password"]),
+        ("vault_snippets", "title", ["content"]),
+        ("vault_connections", "name", ["username", "secret"]),
+    ];
+
+    /// <summary>
+    /// Troca a senha mestre e cifra tudo de novo com a chave nova, em uma transação:
+    /// se algo falhar, o Cofre continua inteiro com a senha atual.
+    /// </summary>
+    public void ChangeMaster(string currentPassword, string newPassword)
+    {
+        RequireUnlock();
+        if (newPassword.Length < 8)
+            throw new ArgumentException("A nova senha precisa ter no mínimo 8 caracteres.");
+        if (newPassword == currentPassword)
+            throw new ArgumentException("A nova senha é igual à atual.");
+
+        using var conn = OpenConn();
+        conn.Execute("PRAGMA secure_delete=ON"); // não deixa sobras cifradas com a chave antiga no arquivo
+        conn.Execute("BEGIN IMMEDIATE");
+        byte[] newKey;
+        string newKdfSalt;
+        try
+        {
+            var oldKey = DeriveKey(currentPassword, VerifyMaster(conn, currentPassword));
+            var pwdSalt = RandomBytes(SaltLen);
+            var kdfSalt = RandomBytes(SaltLen);
+            newKey = DeriveKey(newPassword, kdfSalt);
+            newKdfSalt = HexEncode(kdfSalt);
+
+            foreach (var (table, name, columns) in EncryptedFields)
+                foreach (var row in conn.Query($"SELECT * FROM {table}", r => r))
+                    foreach (var column in columns)
+                    {
+                        if (row[column] is not string { Length: > 0 } cipher) continue;
+                        string plain;
+                        try { plain = Decrypt(cipher, oldKey); }
+                        catch (Exception ex) when (ex is CryptographicException or FormatException or ArgumentException)
+                        {
+                            throw new InvalidOperationException(
+                                $"O item \"{row[name]}\" não pôde ser lido, então a senha não foi trocada. Exclua esse item e tente de novo.", ex);
+                        }
+                        conn.Execute($"UPDATE {table} SET {column}=@v WHERE id=@id", new { v = Encrypt(plain, newKey), id = row["id"] });
+                    }
+
+            conn.Execute("UPDATE vault_master SET pwd_hash=@h, pwd_salt=@ps, kdf_salt=@ks",
+                new { h = HashPassword(newPassword, pwdSalt), ps = HexEncode(pwdSalt), ks = newKdfSalt });
+            CryptographicOperations.ZeroMemory(oldKey);
+            conn.Execute("COMMIT");
+        }
+        catch
+        {
+            conn.Execute("ROLLBACK");
+            throw;
+        }
+
+        var previous = _key;
+        _key = newKey;
+        _kdfSalt = newKdfSalt;
+        CryptographicOperations.ZeroMemory(previous);
+        try { conn.Execute("PRAGMA wal_checkpoint(TRUNCATE)"); } // a troca já valeu; isto só limpa o WAL
+        catch (SqliteException ex) { Log.Warning(ex, "Vault: WAL não foi limpo após a troca de senha."); }
+        Log.Information("Vault: senha mestre alterada.");
     }
 
     public void Lock()
@@ -326,7 +399,7 @@ public class VaultService : IDisposable
     /// </summary>
     public VaultConnection? FindConnectionByUrl(string url)
     {
-        if (!IsUnlocked) return null;
+        if (!IsUnlocked || LockIfMasterChanged()) return null;
         var key = url.Trim().TrimEnd('/');
         using var conn = OpenConn();
         return conn.Query(ConnSelect + " WHERE rtrim(lower(url),'/')=lower(@u) ORDER BY last_used_at DESC, id LIMIT 1",
@@ -355,16 +428,16 @@ public class VaultService : IDisposable
 
     // ── Criptografia AES-256-GCM ──────────────────────────────────────────────
 
-    private string Enc(string plaintext)
-    {
-        if (string.IsNullOrEmpty(plaintext)) return "";
+    private string Enc(string plaintext) => string.IsNullOrEmpty(plaintext) ? "" : Encrypt(plaintext, _key!);
 
+    private static string Encrypt(string plaintext, byte[] key)
+    {
         var nonce = RandomBytes(NonceLen);
         var tag = new byte[TagLen];
         var plainBytes = Encoding.UTF8.GetBytes(plaintext);
         var cipher = new byte[plainBytes.Length];
 
-        using var aes = new AesGcm(_key!, TagLen);
+        using var aes = new AesGcm(key, TagLen);
         aes.Encrypt(nonce, plainBytes, cipher, tag);
 
         // Formato: nonce(12) | tag(16) | cipher
@@ -380,22 +453,21 @@ public class VaultService : IDisposable
     {
         if (string.IsNullOrEmpty(ciphertext)) return "";
 
-        try
-        {
-            var combined = Convert.FromBase64String(ciphertext);
-            var nonce = combined[..NonceLen];
-            var tag = combined[NonceLen..(NonceLen + TagLen)];
-            var cipher = combined[(NonceLen + TagLen)..];
-            var plain = new byte[cipher.Length];
+        try { return Decrypt(ciphertext, _key!); }
+        catch { return "⚠ Erro ao descriptografar"; }
+    }
 
-            using var aes = new AesGcm(_key!, TagLen);
-            aes.Decrypt(nonce, cipher, tag, plain);
-            return Encoding.UTF8.GetString(plain);
-        }
-        catch
-        {
-            return "⚠ Erro ao descriptografar";
-        }
+    private static string Decrypt(string ciphertext, byte[] key)
+    {
+        var combined = Convert.FromBase64String(ciphertext);
+        var nonce = combined[..NonceLen];
+        var tag = combined[NonceLen..(NonceLen + TagLen)];
+        var cipher = combined[(NonceLen + TagLen)..];
+        var plain = new byte[cipher.Length];
+
+        using var aes = new AesGcm(key, TagLen);
+        aes.Decrypt(nonce, cipher, tag, plain);
+        return Encoding.UTF8.GetString(plain);
     }
 
     // ── PBKDF2 ────────────────────────────────────────────────────────────────
@@ -511,7 +583,18 @@ public class VaultService : IDisposable
 
     private void RequireUnlock()
     {
-        if (!IsUnlocked) throw new VaultLockedException();
+        if (!IsUnlocked || LockIfMasterChanged()) throw new VaultLockedException();
+    }
+
+    /// <summary>
+    /// Bloqueia se outra janela do app trocou a senha mestre: gravar com a chave antiga perderia o segredo.
+    /// </summary>
+    private bool LockIfMasterChanged()
+    {
+        using var conn = OpenConn();
+        if ((string?)conn.QueryOne("SELECT kdf_salt FROM vault_master LIMIT 1")?["kdf_salt"] == _kdfSalt) return false;
+        Lock();
+        return true;
     }
 
     private static byte[] RandomBytes(int len) { var b = new byte[len]; RandomNumberGenerator.Fill(b); return b; }

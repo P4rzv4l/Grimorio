@@ -88,6 +88,7 @@ public partial class VaultView : Page
             LockBadgeText.Foreground = BrushGreen;
             BtnToggleLock.Content = "Bloquear";
             BtnAddClient.Visibility = Visibility.Visible;
+            BtnChangeMaster.Visibility = Visibility.Visible;
         }
         else
         {
@@ -96,10 +97,19 @@ public partial class VaultView : Page
             LockBadgeText.Foreground = BrushRed;
             BtnToggleLock.Content = "Desbloquear";
             BtnAddClient.Visibility = Visibility.Collapsed;
+            BtnChangeMaster.Visibility = Visibility.Collapsed;
             EmptyMsg.Text = "Cofre bloqueado\nClique em Desbloquear para acessar.";
             EmptyPanel.Visibility = Visibility.Visible;
             DetailPanel.Visibility = Visibility.Collapsed;
         }
+    }
+
+    private void BtnChangeMaster_Click(object sender, RoutedEventArgs e)
+    {
+        var owner = Window.GetWindow(this);
+        if (new VaultChangeMasterDialog(owner, _vm.ChangeMaster).ShowDialog() == true)
+            MessageBox.Show(owner, "Senha do Cofre alterada. Use a nova senha na próxima vez que desbloquear.", "Cofre",
+                MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private void UpdateStatusMsg()

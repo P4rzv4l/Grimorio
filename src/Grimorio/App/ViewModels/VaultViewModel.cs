@@ -103,6 +103,13 @@ public partial class VaultViewModel : ObservableObject
         }
     }
 
+    /// <summary>Troca a senha mestre. Lança exceção se for recusada; nesse caso nada muda.</summary>
+    public void ChangeMaster(string currentPassword, string newPassword)
+    {
+        try { _vault.ChangeMaster(currentPassword, newPassword); }
+        finally { UpdateLockState(); }
+    }
+
     // ── Clientes ──────────────────────────────────────────────────────────────
 
     [RelayCommand]

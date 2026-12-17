@@ -398,6 +398,75 @@ public class VaultUnlockDialog : Window
 }
 
 // =============================================================================
+//  Alterar senha mestre
+// =============================================================================
+
+public class VaultChangeMasterDialog : Window
+{
+    /// <param name="change">Recebe (senha atual, senha nova) e lança exceção se a troca for recusada.</param>
+    public VaultChangeMasterDialog(Window owner, Action<string, string> change)
+    {
+        Owner = owner;
+        Style = (Style)DH.Res["DlgWindow"];
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        Title = "Alterar senha do Cofre";
+        Width = 420;
+
+        var current = DH.PwdBox();
+        var next = DH.PwdBox();
+        var confirm = DH.PwdBox();
+
+        var stack = new StackPanel { Margin = new Thickness(32, 28, 32, 28) };
+        stack.Children.Add(DH.Title("Alterar senha do Cofre"));
+        stack.Children.Add(DH.Sep());
+        stack.Children.Add(DH.FieldLabel("Senha atual"));
+        stack.Children.Add(current);
+        stack.Children.Add(DH.FieldLabel("Nova senha (mínimo de 8 caracteres)"));
+        stack.Children.Add(next);
+        stack.Children.Add(DH.FieldLabel("Confirmar nova senha"));
+        stack.Children.Add(confirm);
+        stack.Children.Add(DH.Warning("⚠  Anote bem a nova senha: não há recuperação possível."));
+
+        var okBtn = DH.Btn("Alterar senha");
+        okBtn.IsDefault = true;
+        var cancelBtn = DH.Btn("Cancelar", cancel: true);
+        cancelBtn.IsCancel = true;
+
+        okBtn.Click += (_, _) =>
+        {
+            if (next.Password != confirm.Password)
+            {
+                Warn("A confirmação não é igual à nova senha.");
+                confirm.Focus();
+                return;
+            }
+            Mouse.OverrideCursor = Cursors.Wait;
+            string? error = null;
+            try { change(current.Password, next.Password); }
+            catch (WrongPasswordException) { error = "A senha atual está incorreta."; }
+            catch (VaultLockedException) { error = "O Cofre foi bloqueado. Desbloqueie e tente de novo."; }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "[Cofre] falha ao alterar a senha mestre");
+                error = ex is ArgumentException or InvalidOperationException
+                    ? ex.Message
+                    : "Não foi possível alterar a senha. A senha atual continua valendo. Feche outras janelas do Grimório e tente de novo.";
+            }
+            finally { Mouse.OverrideCursor = null; }
+
+            if (error is null) DialogResult = true;
+            else Warn(error);
+        };
+
+        stack.Children.Add(DH.BtnRow(cancelBtn, okBtn));
+        Content = stack;
+        Loaded += (_, _) => current.Focus();
+
+        void Warn(string text) => MessageBox.Show(this, text, "Cofre", MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+}
+
+// =============================================================================
 //  Cliente
 // =============================================================================
 

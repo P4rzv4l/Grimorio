@@ -8,7 +8,7 @@
 		<RootNamespace>Grimorio</RootNamespace>
 		<AssemblyName>Grimorio</AssemblyName>
 		<ApplicationIcon>App\Assets\grimorio.ico</ApplicationIcon>
-		<Version>2.0.0</Version>
+		<Version>2.1.0</Version>
 		<Product>Grimório</Product>
 		<AssemblyTitle>Grimório</AssemblyTitle>
 		<Description>Ferramentas para Dynamics 365, Dataverse e Power Platform</Description>
