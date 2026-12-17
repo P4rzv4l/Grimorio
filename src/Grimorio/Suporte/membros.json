@@ -1,0 +1,18 @@
+// Cartas do easter egg (10 cliques em "Chamados" na barra lateral). Estes membros são fictícios.
+// Para usar os seus, crie %LOCALAPPDATA%\GrimorioDados\Suporte\membros.json neste formato.
+// "foto" é relativa à pasta do JSON (ex.: "fotos/ana.jpg"); vazio mostra as iniciais.
+// "raridade" vai de 1 (Comum) a 5 (Lendária); os atributos vão de 0 a 100; "cor" pinta a borda.
+[
+  {
+    "nome": "Merlin do Log", "foto": "", "cargo": "Analista de Suporte N2", "desde": "2019",
+    "elemento": "Arcano", "cor": "#7AA2F7", "nivel": 42, "raridade": 3,
+    "habilidade": "Lê o log certo de primeira", "frase": "Já tentou limpar o cache?",
+    "combustivel": "3 xícaras de café por dia", "paciencia": 92, "conhecimento": 88, "sla": 97
+  },
+  {
+    "nome": "Morgana dos Fluxos", "foto": "", "cargo": "Consultora Power Platform", "desde": "2020",
+    "elemento": "Sombra", "cor": "#A371F7", "nivel": 49, "raridade": 5,
+    "habilidade": "Monta fluxo sem abrir o designer", "frase": "Isso dá pra automatizar.",
+    "combustivel": "Chá verde", "paciencia": 81, "conhecimento": 95, "sla": 89
+  }
+]

@@ -1,0 +1,122 @@
+# =============================================================================
+#  Cada tag vX.Y.Z gera o instalador (Velopack) e uma Release no GitHub. O app
+#  instalado procura atualizações nessas Releases.
+#  Para publicar: rode Publicar.exe na raiz do repositório (código em tools/Publicar).
+#
+#  Assinatura: desligada até existir a variável SIGNPATH_ORGANIZATION_ID.
+#  Como ligar: docs/assinatura.md
+# =============================================================================
+name: Publicar Grimório
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: write # criar a Release e subir os arquivos
+  actions: read   # a SignPath confere a origem do build
+
+env:
+  VPK_VERSION: '1.2.161' # igual ao pacote Velopack do Grimorio.csproj
+  REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  SIGN: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Versão
+        shell: pwsh
+        run: echo "VERSION=$($env:GITHUB_REF_NAME.TrimStart('v'))" >> $env:GITHUB_ENV
+
+      - name: Testes (falha aqui = não publica)
+        run: dotnet test Grimorio.sln -c Release --nologo
+
+      - name: Compilar o app
+        shell: pwsh
+        run: dotnet publish src/Grimorio/Grimorio.csproj -c Release -r win-x64 --self-contained true -p:Version=$env:VERSION -o publish
+
+      # ── Assinatura 1: Grimorio.exe e Grimorio.dll, antes de empacotar ──────
+      - name: Separar o que é nosso para assinar
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory to-sign | Out-Null
+          Copy-Item publish/Grimorio.exe, publish/Grimorio.dll to-sign
+
+      - name: Enviar app para assinatura
+        if: env.SIGN == 'true'
+        id: app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-sem-assinatura
+          path: to-sign
+
+      - name: Assinar o app
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: app
+          github-artifact-id: ${{ steps.app.outputs.artifact-id }}
+          output-artifact-directory: publish
+
+      - name: Instalar vpk
+        shell: pwsh
+        run: dotnet tool install -g vpk --version $env:VPK_VERSION
+
+      # A versão anterior permite gerar o pacote delta (atualização menor). Na primeira não existe.
+      - name: Versão anterior
+        shell: pwsh
+        run: vpk download github --repoUrl $env:REPO_URL --token $env:GH_TOKEN -o releases
+        continue-on-error: true
+
+      - name: Gerar instalador
+        shell: pwsh
+        run: vpk pack --packId Grimorio --packVersion $env:VERSION --packDir publish --mainExe Grimorio.exe --packTitle "Grimório" --packAuthors "Brenno" --icon src/Grimorio/App/Assets/grimorio.ico -o releases
+
+      # ── Assinatura 2: o instalador ─────────────────────────────────────────
+      - name: Enviar instalador para assinatura
+        if: env.SIGN == 'true'
+        id: setup
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: instalador-sem-assinatura
+          path: releases/Grimorio-win-Setup.exe
+
+      - name: Assinar o instalador
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: instalador
+          github-artifact-id: ${{ steps.setup.outputs.artifact-id }}
+          output-artifact-directory: releases
+
+      - name: Conferir as assinaturas
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          foreach ($f in 'publish/Grimorio.exe', 'publish/Grimorio.dll', 'releases/Grimorio-win-Setup.exe') {
+            $s = Get-AuthenticodeSignature $f
+            "$f : $($s.Status) - $($s.SignerCertificate.Subject)"
+            if ($s.Status -ne 'Valid') { throw "Assinatura inválida em $f. Nada foi publicado." }
+          }
+
+      - name: Publicar Release
+        shell: pwsh
+        run: vpk upload github --repoUrl $env:REPO_URL --token $env:GH_TOKEN -o releases --publish --releaseName "Grimório $env:VERSION" --tag "v$env:VERSION"

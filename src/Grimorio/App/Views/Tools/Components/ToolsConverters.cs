@@ -1,0 +1,41 @@
+﻿// =============================================================================
+//  ToolsConverters.cs — Conversores de valor do ToolsView
+// =============================================================================
+
+using Grimorio.Views.Theme;
+using System;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Data;
+using System.Windows.Media;
+
+namespace Grimorio.Views.Tools.Components;
+
+public class InverseBoolConverter : IValueConverter
+{
+    public object Convert(object v, Type t, object p, CultureInfo c)
+        => v is bool b && !b;
+    public object ConvertBack(object v, Type t, object p, CultureInfo c)
+        => throw new NotImplementedException();
+}
+
+public class BoolToVisibilityConverter : IValueConverter
+{
+    public object Convert(object v, Type t, object p, CultureInfo c)
+        => v is true ? Visibility.Visible : Visibility.Collapsed;
+    public object ConvertBack(object v, Type t, object p, CultureInfo c)
+        => throw new NotImplementedException();
+}
+
+public class ColorStringToBrushConverter : IValueConverter
+{
+    public object Convert(object v, Type t, object p, CultureInfo c)
+    {
+        if (v is string hex)
+            try { return AppTheme.Brush(hex); }
+            catch { }
+        return AppTheme.Brush(AppTheme.TextSub);
+    }
+    public object ConvertBack(object v, Type t, object p, CultureInfo c)
+        => throw new NotImplementedException();
+}

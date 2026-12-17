@@ -1,0 +1,58 @@
+// =============================================================================
+//  AiAssistantViewModel.cs — Ferramenta "Assistente de IA": explica FetchXML,
+//  erro de plugin, fluxo ou qualquer trecho técnico com a IA escolhida em Configurações.
+// =============================================================================
+
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Grimorio.Core.Services;
+using Serilog;
+
+namespace Grimorio.ViewModels;
+
+public partial class AiAssistantViewModel(AiService ai) : ObservableObject
+{
+    public static readonly string[] Kinds = ["FetchXML", "Erro de plugin", "Fluxo (Power Automate)", "Outro"];
+
+    private CancellationTokenSource? _cts;
+
+    [ObservableProperty] private int _kindIndex;
+    [ObservableProperty] private string _input = "";
+    [ObservableProperty] private string _output = "";
+    [ObservableProperty] private bool _isBusy;
+    [ObservableProperty] private string _statusText = "Cole o FetchXML, o erro (trace do plugin) ou a definição do fluxo e clique em Explicar.";
+
+    [RelayCommand]
+    public async Task ExplainAsync()
+    {
+        if (IsBusy) return;
+        if (Grimorio.Views.EasterEgg.Grimoire.IsAuthorQuestion(Input))
+        {
+            Output = Grimorio.Views.EasterEgg.Grimoire.Legend;
+            StatusText = "✨ O grimório respondeu.";
+            IsBusy = true;
+            await Task.Delay(5000); // tempo de ler a lenda antes das cartas
+            IsBusy = false;
+            Grimorio.Views.EasterEgg.Grimoire.Reveal(spell: true);
+            return;
+        }
+        _cts = new CancellationTokenSource();
+        IsBusy = true;
+        StatusText = $"Perguntando a {ai.Label}...";
+        try
+        {
+            Output = await ai.ExplainAsync(Kinds[KindIndex], Input, _cts.Token);
+            StatusText = "✓ Pronto.";
+        }
+        catch (OperationCanceledException) { StatusText = "Cancelado."; }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "[AiAssistant] Falha");
+            StatusText = $"✗ {ex.Message}";
+        }
+        finally { IsBusy = false; }
+    }
+
+    [RelayCommand]
+    public void Cancel() => _cts?.Cancel();
+}
