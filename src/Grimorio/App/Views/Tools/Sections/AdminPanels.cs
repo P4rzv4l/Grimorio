@@ -238,7 +238,7 @@ public sealed class AdminUi(AlmUi alm, ConfigCopyService copy, UserBulkService u
             await Act($"Mover para a BU {bu.Name}", async u =>
             {
                 var missing = await users.MoveToBusinessUnitAsync(url, u, bu.Id, roles);
-                if (missing.Count > 0) throw new InvalidOperationException($"movido, mas sem as roles {string.Join(", ", missing)} (não existem na BU nova)");
+                if (missing.Count > 0) throw new InvalidOperationException($"movido, mas sem as roles: {string.Join("; ", missing)}. Atribua essas roles à mão.");
             });
         };
         var noRoles = AppTheme.Button("Tirar todas as roles", AppTheme.Btn.Danger);

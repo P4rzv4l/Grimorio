@@ -112,7 +112,8 @@ public sealed class UserBulkService(HttpClient http, IExternalAuthService auth)
     private async Task<bool> IsMemberAsync(string env, string api, Guid userId, Guid teamId, CancellationToken ct) =>
         (await _reader.GetAllAsync(env, $"{api}/teams({teamId})/teammembership_association?$select=systemuserid&$filter=systemuserid eq {userId}", ct)).Count > 0;
 
-    /// <summary>Muda a BU e reaplica as roles que o usuário tinha (pelo nome, na BU nova). Devolve as que não existem lá.</summary>
+    /// <summary>Muda a BU e reaplica as roles que o usuário tinha (pelo nome, na BU nova). Devolve as que ficaram de fora e por quê.
+    /// Depois da troca a BU já mudou: uma role que falhar não pode impedir as outras de voltar.</summary>
     public async Task<List<string>> MoveToBusinessUnitAsync(string environmentUrl, BulkUser u, Guid businessUnitId,
         IReadOnlyList<NamedItem> roles, CancellationToken ct = default)
     {
@@ -125,8 +126,13 @@ public sealed class UserBulkService(HttpClient http, IExternalAuthService auth)
         var missing = new List<string>();
         foreach (var name in before)
         {
-            if (RoleFor(roles, name, businessUnitId) is null) { missing.Add(name); continue; }
-            await AssignRoleAsync(environmentUrl, moved, name, roles, ct);
+            if (RoleFor(roles, name, businessUnitId) is null) { missing.Add($"{name} (não existe na BU nova)"); continue; }
+            try { await AssignRoleAsync(environmentUrl, moved, name, roles, ct); }
+            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException
+                                       || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+            {
+                missing.Add($"{name} (erro: {ex.Message})");
+            }
         }
         return missing;
     }

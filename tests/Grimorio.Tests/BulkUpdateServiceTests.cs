@@ -205,4 +205,41 @@ public class BulkUpdateServiceTests
         await svc.UpdateAsync("https://org.crm.dynamics.com", Contact, updates, null, default, batchSize: 5000);
         Assert.Equal([500, 500, 200], sizes); // teto de 500
     }
+
+    private sealed class ServerErrorHandler : HttpMessageHandler
+    {
+        public int Calls { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Calls++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = new StringContent("ocupado") });
+        }
+    }
+
+    [Fact]
+    public async Task Lote_com_criacao_nao_e_repetido_apos_erro_do_servidor()
+    {
+        var handler = new ServerErrorHandler();
+        var svc = new BulkUpdateService(new HttpClient(handler), new FakeAuth()) { Delay = (_, _) => Task.CompletedTask };
+        var creates = Enumerable.Range(0, 3).Select(_ => (Guid.Empty, new JsonObject { ["firstname"] = "Ana" }, "")).ToList();
+
+        var failures = await svc.UpdateAsync("https://org.crm.dynamics.com", Contact, creates, null, default);
+
+        Assert.Equal(1, handler.Calls); // repetir poderia criar o mesmo contato duas vezes
+        Assert.Equal(3, failures.Count);
+        Assert.All(failures, f => Assert.Contains("não foi repetido", f.Error));
+    }
+
+    [Fact]
+    public async Task Lote_so_de_alteracao_continua_repetindo_apos_erro_do_servidor()
+    {
+        var handler = new ServerErrorHandler();
+        var svc = new BulkUpdateService(new HttpClient(handler), new FakeAuth()) { Delay = (_, _) => Task.CompletedTask };
+        var updates = new List<(Guid, JsonObject, string)> { (Guid.NewGuid(), new JsonObject { ["firstname"] = "Ana" }, "") };
+
+        await svc.UpdateAsync("https://org.crm.dynamics.com", Contact, updates, null, default);
+
+        Assert.Equal(6, handler.Calls); // 1 + 5 tentativas
+    }
 }

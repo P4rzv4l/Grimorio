@@ -43,4 +43,24 @@ public class StorageServiceTests
         Assert.Contains(hoje, e => e.Id == id && e.Seconds == 120);
         Assert.Equal(120, storage.GetTrackedSecondsForTicket("CAS-9"));
     }
+
+    [Fact]
+    public void Chamado_e_achado_pelo_numero_que_a_tela_mostra()
+    {
+        using var db = new TestDb();
+        var storage = db.CreateStorage();
+        var criado = new DateTime(2026, 12, 1, 9, 0, 0, DateTimeKind.Utc);
+        storage.UpsertIncidents([new Grimorio.Core.Models.Incident.Incident
+        {
+            IncidentId = "3f2b0000-0000-0000-0000-000000000001", TicketNumber = "CAS-01234-ABCDE",
+            Title = "t", CreatedOn = criado, ModifiedOn = criado,
+        }]);
+
+        var porNumero = storage.GetSnapshot("cas-01234-abcde");
+        Assert.NotNull(porNumero);
+        Assert.Equal("3f2b0000-0000-0000-0000-000000000001", porNumero.IncidentId);
+        Assert.Equal(criado, porNumero.CreatedOn.ToUniversalTime());
+        Assert.NotNull(storage.GetSnapshot("3f2b0000-0000-0000-0000-000000000001"));
+        Assert.Null(storage.GetSnapshot("CAS-99999"));
+    }
 }

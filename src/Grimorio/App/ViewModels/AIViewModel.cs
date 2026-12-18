@@ -75,7 +75,7 @@ public partial class AIViewModel : ObservableObject
                 StatusCode = snap.StatusCode,
                 PriorityCode = snap.PriorityCode,
                 ModifiedOn = snap.ModifiedOn,
-                CreatedOn = snap.FirstSeenAt,
+                CreatedOn = snap.CreatedOn == default ? snap.FirstSeenAt : snap.CreatedOn,
                 BzpNomeCliente = snap.BzpNomeCliente,
             };
 

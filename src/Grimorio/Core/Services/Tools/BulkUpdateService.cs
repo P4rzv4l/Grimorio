@@ -380,6 +380,10 @@ public sealed class BulkUpdateService(HttpClient http, IExternalAuthService auth
                 auth.InvalidateCache(env);
                 continue;
             }
+            // 5xx pode ter gravado parte do lote: repetir um POST criaria o registro de novo.
+            // PATCH com id pode repetir (grava o mesmo valor); 429 garante que nada foi executado.
+            if ((int)resp.StatusCode >= 500 && batch.Any(b => b.Id == Guid.Empty))
+                throw new HttpRequestException($"Dataverse {(int)resp.StatusCode}: o lote tem registros novos e não foi repetido, para não criar duplicados. Confira se este registro foi criado.");
             if (attempt < MaxRetries && (resp.StatusCode == HttpStatusCode.TooManyRequests || (int)resp.StatusCode >= 500))
             {
                 // Mesmo backoff do script original (5, 10, 20, 40, 80s), mas o Retry-After

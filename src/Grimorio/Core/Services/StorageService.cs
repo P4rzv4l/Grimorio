@@ -300,6 +300,7 @@ public class StorageService : IDisposable
         }
     }
 
+    /// <summary>Pelo id interno ou pelo número do chamado (CAS-...), que é o que as telas têm.</summary>
     public IncidentSnapshot? GetSnapshot(string incidentId)
     {
         lock (_lock)
@@ -313,7 +314,7 @@ public class StorageService : IDisposable
                        bz_motivo_status,bz_total_horas,customer_name,
                        bz_status_kpi_first,bz_status_kpi_resolveby,created_on,
                        customer_satisfaction_code,bz_first_response_date
-                FROM incidents WHERE incident_id=@id";
+                FROM incidents WHERE incident_id=@id OR ticket_number=@id COLLATE NOCASE LIMIT 1";
             cmd.Parameters.AddWithValue("@id", incidentId);
             using var r = cmd.ExecuteReader();
             return r.Read() ? RowToSnapshot(r) : null;
